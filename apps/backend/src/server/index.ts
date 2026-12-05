@@ -13,7 +13,7 @@ import { ReqCtxService, type ReqCtx } from '../Context/ReqCtx';
 import { AppConfigService } from '../Context/AppConfig';
 import { systemLog, insertBehaviorLog } from '../Context/SystemLog';
 import { insertDiagTrace } from '../Context/DbService';
-import { ConfigLive } from '../Context/AppLive';
+import { ConfigLive, withAppServices } from '../Context/AppLive';
 import { LocalKVStoreLive } from '../Context/KVStore';
 import { maxLoopLagBetween, lagSamplesBetween, startLoopLagMonitor } from '../util/LoopLagMonitor';
 import { buildSpanTree, makeSpanCollector, type SpanCollector } from '../util/EffectSpanCollector';
@@ -473,7 +473,7 @@ async function finalizeDiag(input: {
   reqCtx.log('[diag]', note);
 
   /** fire-and-forget：落盘不阻塞响应，ConfigLive 提供 AppConfigService（DbClientEffect 依赖） */
-  Effect.runFork(Effect.provide(insertDiagTrace(row), ConfigLive));
+  Effect.runFork(withAppServices(insertDiagTrace(row)));
 }
 
 /** 注意，这里必须要等待发送数据完毕，否则 onEnd 之后数据将无法发送 */

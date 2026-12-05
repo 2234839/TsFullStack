@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { Effect } from 'effect';
-import { AppConfigService, type AppConfig } from '../Context/AppConfig';
-import { KVStore, localKVStore } from '../Context/KVStore';
+import type { AppConfigService, AppConfig } from '../Context/AppConfig';
+import { withAppServices } from '../Context/AppLive';
+import type { KVStore } from '../Context/KVStore';
 import { GroupEntryService } from '../services/GroupEntryService';
 import { PasscodeService } from '../services/PasscodeService';
 import { extractErrorMessage } from '../util/error';
@@ -20,20 +21,9 @@ import { archiveMessage, handleImageMessage, handleTextCommand } from '../servic
 /** 日志前缀 */
 const LOG_PREFIX = '[Wechat]';
 
-/** 统一的 Effect 运行辅助：为 Service 层程序注入 AppConfigService，失败时返回 fallback */
-async function runEffect<T>(
-  program: Effect.Effect<T, Error, AppConfigService | KVStore>,
-  appConfig: AppConfig,
-  fallback: T,
-): Promise<T> {
-  try {
-    return await Effect.runPromise(
-      Effect.provideService(Effect.provideService(program, AppConfigService, appConfig), KVStore, localKVStore),
-    );
-  } catch (e) {
-    console.error(`${LOG_PREFIX} 处理失败:`, extractErrorMessage(e));
-    return fallback;
-  }
+/** 统一的 Effect 运行辅助：注入应用主 Layer 的全部服务；失败直接抛出（微信侧 500 触发重试），不吞错降级 */
+async function runEffect<T>(program: Effect.Effect<T, Error, AppConfigService | KVStore>): Promise<T> {
+  return Effect.runPromise(withAppServices(program));
 }
 
 /** 从请求头推导对外 base URL（用于文本回复里的落地页链接） */
@@ -56,7 +46,7 @@ async function handleTextMessage(
   baseUrl: string,
 ): Promise<string> {
   const { groupEntry: geConfig, wechat } = appConfig;
-  const result = await runEffect(GroupEntryService.getActiveQrByReplyKeyword(content), appConfig, null);
+  const result = await runEffect(GroupEntryService.getActiveQrByReplyKeyword(content));
   if (!result) {
     const keyword = geConfig?.replyKeyword || '加群';
     return buildTextReplyXml(toUser, fromUser, `欢迎关注～回复「${keyword}」获取最新入群二维码`);
@@ -82,10 +72,9 @@ async function handleTextMessage(
 }
 
 /** fire-and-forget：消息存档失败不影响回复（DbClientEffect 由 AppConfigService 派生） */
-function forkArchive(program: Effect.Effect<void, Error, AppConfigService>, appConfig: AppConfig): void {
+function forkArchive(program: Effect.Effect<void, Error, AppConfigService>): void {
   Effect.runFork(
-    program.pipe(
-      Effect.provideService(AppConfigService, appConfig),
+    withAppServices(program).pipe(
       Effect.catch((e) => Effect.logWarning(`${LOG_PREFIX} 消息存档失败（忽略）: ${extractErrorMessage(e)}`)),
     ),
   );
@@ -150,18 +139,13 @@ export function registerWechatRoutes(fastify: FastifyInstance, appConfig: AppCon
           content: msg.Content ?? undefined,
           mediaId: msg.MediaId ?? undefined,
         }),
-        appConfig,
       );
     }
 
     if (msg.MsgType === 'text' && msg.Content && msg.MsgId) {
       const content = msg.Content;
       /** 口令验证优先于指令与关键词出码：命中则回填 openid 并提示回网页完成操作 */
-      const passcodeVerified = await runEffect(
-        PasscodeService.verify('WECHAT_OFFICIAL', content.trim(), toUser),
-        appConfig,
-        false,
-      );
+      const passcodeVerified = await runEffect(PasscodeService.verify('WECHAT_OFFICIAL', content.trim(), toUser));
       if (passcodeVerified) {
         wechatLog(`口令验证成功 openid=${toUser.slice(0, 8)}***`);
         const replyText = '✅ 验证成功！请回到网页继续操作';
@@ -173,13 +157,12 @@ export function registerWechatRoutes(fastify: FastifyInstance, appConfig: AppCon
             peerId: toUser,
             content: replyText,
           }),
-          appConfig,
         );
         reply.type('application/xml').send(buildTextReplyXml(toUser, fromUser, replyText));
         return;
       }
       /** `/` 前缀指令次优先；非指令（null）继续走关键词出码 */
-      const commandReply = await runEffect(handleTextCommand(toUser, content), appConfig, null);
+      const commandReply = await runEffect(handleTextCommand(toUser, content));
       if (commandReply !== null) {
         forkArchive(
           archiveMessage({
@@ -189,7 +172,6 @@ export function registerWechatRoutes(fastify: FastifyInstance, appConfig: AppCon
             peerId: toUser,
             content: commandReply,
           }),
-          appConfig,
         );
         reply.type('application/xml').send(buildTextReplyXml(toUser, fromUser, commandReply));
         return;
@@ -206,11 +188,7 @@ export function registerWechatRoutes(fastify: FastifyInstance, appConfig: AppCon
       const mediaId = msg.MediaId;
       const imageReplyText = await cachedReply(`cmd-image:${toUser}:${msg.MsgId}`, () =>
         (async () => {
-          const result = await runEffect(
-            handleImageMessage(toUser, () => downloadMediaImage(config, mediaId)),
-            appConfig,
-            null,
-          );
+          const result = await runEffect(handleImageMessage(toUser, () => downloadMediaImage(config, mediaId)));
           return result;
         })(),
       );
@@ -223,7 +201,6 @@ export function registerWechatRoutes(fastify: FastifyInstance, appConfig: AppCon
             peerId: toUser,
             content: imageReplyText,
           }),
-          appConfig,
         );
         reply.type('application/xml').send(buildTextReplyXml(toUser, fromUser, imageReplyText));
         return;

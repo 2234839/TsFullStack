@@ -11,6 +11,7 @@
 - [数据库 Worker 线程化](数据库Worker线程化.md) — ZenStack 客户端挪进 worker_threads，透明代理保持业务写法零变化（含交互式事务）
 - [开放平台](开放平台.md) — TsFullStack 账号体系对外输出：其他网站用本站账号登录（OAuthClient 注册表 + 授权码流程 + token/userinfo 端点）
 - [树洞HTML分享](树洞HTML分享.md) — 树洞帖子附带纯静态 HTML 文件，沙箱 iframe 嵌入演示 + 分享链接（CSP sandbox 隔离防账号窃取）
+- [NoteCalc表格计算](NoteCalc表格计算.md) — NoteCalc 中 Markdown 表格内 `=B2*C2` 公式：单元格引用求值、依赖排序、循环检测与结果 chip；编辑器由 CodeMirror 迁移为 Milkdown（ProseMirror）实现真正所见即所得
 
 ## 账号合并只迁登录关系，不做业务数据迁移 [[merge-login-only]]
 

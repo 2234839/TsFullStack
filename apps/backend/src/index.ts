@@ -1,6 +1,6 @@
 import { Duration, Effect, Fiber, Layer, Schedule, Scope } from 'effect';
 import fs from 'fs/promises';
-import { AppLive } from './Context/AppLive';
+import { withAppServices } from './Context/AppLive';
 import { AppConfigService } from './Context/AppConfig';
 import { PaymentConfigService } from './Context/PaymentConfig';
 import { DbClientEffect } from './Context/DbService';
@@ -212,18 +212,7 @@ const reconcileLoop = Effect.gen(function* () {
   Effect.repeat(Schedule.spaced(OrderReconciliationService.getReconcileIntervalMs())),
 );
 
-/** 启动主程序：Layer 树只构建一次（Layer.build + provideContext），
- * 主程序与后台循环共享同一组服务实例；若各自 Effect.provide(AppLive)，
- * 每个 runFork 都会重新构建 Layer，config.json 等启动逻辑被重复执行 */
-const appServices = await (async () => {
-  /** 长驻作用域：手动持有不关闭，服务随进程生命周期存活 */
-  const scope = await Effect.runPromise(Scope.make());
-  return await Effect.runPromise(Layer.buildWithScope(AppLive, scope));
-})();
-
-/** 提供共享服务 Context 的统一入口 */
-const withAppServices = <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.provideContext(effect, appServices);
-
+/** 启动主程序：服务 Context 由 AppLive.ts 统一构建一次，主程序与后台循环共享 */
 const program = main.pipe(
   withAppServices,
   Effect.catch((error) =>

@@ -2,6 +2,7 @@ import { Effect } from 'effect';
 import { ReqCtxService } from '../Context/ReqCtx';
 import { AppConfigService } from '../Context/AppConfig';
 import { MsgError, fail, requireOrFail, tryOrFail, extractErrorMessage } from '../util/error';
+import { parseJsonResponse } from '../util/fetchJson';
 import { JSON_CONTENT_HEADERS, DEFAULT_IMAGE_SIZE, type AiImageProvider } from '../util/constants';
 import { withFetchTimeout, FETCH_TIMEOUTS } from '../util/http';
 
@@ -106,7 +107,7 @@ function callImageProvider(
       return yield* fail(`AI 服务返回错误: ${response.statusText}`);
     }
 
-    const result = yield* tryOrFail('解析 AI 响应', () => response.json() as Promise<Record<string, unknown>>);
+    const result = yield* tryOrFail('AI 响应', () => parseJsonResponse<Record<string, unknown>>('AI 响应', response));
 
     const parsed = config.parseResponse(result);
     if (MsgError.isMsgError(parsed)) {

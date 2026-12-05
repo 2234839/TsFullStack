@@ -1,5 +1,6 @@
 import { Context, Effect, Layer } from 'effect';
 import { randomBytes } from 'node:crypto';
+import { parseJsonResponse } from '../util/fetchJson';
 import { FetchWithProxy } from '../util/github-proxy';
 import { AppConfigService } from '../Context/AppConfig';
 import { KVStore } from '../Context/KVStore';
@@ -237,7 +238,7 @@ const GithubAuthLiveEffect = Effect.gen(function* () {
       });
 
       const data = yield* Effect.tryPromise({
-        try: () => response.json() as Promise<GitHubTokenApiResponse>,
+        try: () => parseJsonResponse<GitHubTokenApiResponse>('GitHub token 响应', response),
         catch: parseResponseError,
       });
 
@@ -278,7 +279,7 @@ const GithubAuthLiveEffect = Effect.gen(function* () {
       }
 
       const data = yield* Effect.tryPromise({
-        try: () => response.json() as Promise<GitHubUserApiResponse>,
+        try: () => parseJsonResponse<GitHubUserApiResponse>('GitHub 用户信息', response),
         catch: parseResponseError,
       });
 

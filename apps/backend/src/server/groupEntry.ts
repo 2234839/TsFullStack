@@ -1,7 +1,8 @@
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify';
 import { Cache, Duration, Effect } from 'effect';
 import { readFile } from 'node:fs/promises';
-import { AppConfigService, type AppConfig } from '../Context/AppConfig';
+import type { AppConfigService, AppConfig } from '../Context/AppConfig';
+import { withAppServices } from '../Context/AppLive';
 import { GroupEntryService, isQrEffective, EXPIRY_EARLY_MS, MAX_QR_UPLOAD_BYTES } from '../services/GroupEntryService';
 import { isValidImageMime } from '../util/image';
 import { withFetchTimeout } from '../util/http';
@@ -41,30 +42,18 @@ function checkAdminToken(config: AppConfig['groupEntry'], req: FastifyRequest): 
   return null;
 }
 
-/** 统一的 Effect 运行辅助：为 Service 层程序注入 AppConfigService（DbClientEffect 亦依赖它），失败时回 500 并返回 fallback */
+/** 统一的 Effect 运行辅助：注入应用主 Layer 的全部服务；失败直接抛出，由路由层回 500（不吞错降级） */
+async function runEffect<T>(program: Effect.Effect<T, Error, AppConfigService>): Promise<T> {
+  return Effect.runPromise(withAppServices(program));
+}
+
 /** fire-and-forget：provide 后 runFork，失败仅记日志 */
-function forkEffect(program: Effect.Effect<void, Error, AppConfigService>, appConfig: AppConfig): void {
+function forkEffect(program: Effect.Effect<void, Error, AppConfigService>): void {
   Effect.runFork(
-    program.pipe(
-      Effect.provideService(AppConfigService, appConfig),
+    withAppServices(program).pipe(
       Effect.catch((e) => Effect.logWarning(`[GroupEntry] 后台任务失败（忽略）: ${extractErrorMessage(e)}`)),
     ),
   );
-}
-
-async function runEffect<T>(
-  program: Effect.Effect<T, Error, AppConfigService>,
-  appConfig: AppConfig,
-  reply: FastifyReply,
-  fallback: T,
-): Promise<T> {
-  try {
-    return await Effect.runPromise(Effect.provideService(program, AppConfigService, appConfig));
-  } catch (e) {
-    console.error(`${LOG_PREFIX} 处理失败:`, extractErrorMessage(e));
-    reply.code(500).send({ error: extractErrorMessage(e) });
-    return fallback;
-  }
 }
 /**
  * 生成无法入群时的提示 SVG：服务器只拼字符串，中文由浏览器渲染，无服务器字体依赖
@@ -216,8 +205,8 @@ async function officialQrDataUrl(
     return /^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/]+={0,2}$/.test(qrUrl) ? qrUrl : undefined;
   }
   if (qrUrl === `/group/official-qr/${space}.png`) {
-    const image = await runEffect(GroupEntryService.getOfficialQrImage(space), appConfig, reply, null);
-    if (!image || reply.sent) return undefined;
+    const image = await runEffect(GroupEntryService.getOfficialQrImage(space));
+    if (!image) return undefined;
     const buffer = await readFile(image.absPath);
     return bitmapDataUrl(buffer, image.mime);
   }
@@ -282,8 +271,7 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
       reply.code(400).send({ error: '非法空间标识' });
       return;
     }
-    const image = await runEffect(GroupEntryService.getOfficialQrImage(space), appConfig, reply, null);
-    if (reply.sent) return;
+    const image = await runEffect(GroupEntryService.getOfficialQrImage(space));
     if (!image) {
       reply.code(404).send({ error: '公众号二维码尚未配置' });
       return;
@@ -306,11 +294,10 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
       return;
     }
 
-    const active = await runEffect(GroupEntryService.getActiveQr(space), appConfig, reply, null);
-    if (reply.sent) return;
+    const active = await runEffect(GroupEntryService.getActiveQr(space));
 
     /** 埋点放行后记录（fire-and-forget），from 记录来源项目/渠道 */
-    forkEffect(GroupEntryService.recordStat(space, parseFrom(req), 'imgPv') ?? Effect.void, appConfig);
+    forkEffect(GroupEntryService.recordStat(space, parseFrom(req), 'imgPv') ?? Effect.void);
 
     if (active?.qr && isQrEffective(active.qr)) {
       reply
@@ -338,9 +325,8 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
       return;
     }
 
-    const active = await runEffect(GroupEntryService.getActiveQr(space), appConfig, reply, null);
-    if (reply.sent) return;
-    forkEffect(GroupEntryService.recordStat(space, parseFrom(req), 'imgPv') ?? Effect.void, appConfig);
+    const active = await runEffect(GroupEntryService.getActiveQr(space));
+    forkEffect(GroupEntryService.recordStat(space, parseFrom(req), 'imgPv') ?? Effect.void);
 
     const activeQr = active?.qr && isQrEffective(active.qr) ? active.qr : null;
     const group = activeQr
@@ -383,8 +369,7 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
       return;
     }
 
-    const active = await runEffect(GroupEntryService.getActiveQr(space), appConfig, reply, null);
-    if (reply.sent) return;
+    const active = await runEffect(GroupEntryService.getActiveQr(space));
 
     /** UV：当日首次访问写 cookie（path 限定 /group，无 @fastify/cookie 时降级为只记 PV） */
     const rawCookie = req.headers.cookie ?? '';
@@ -394,8 +379,8 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
     }
     /** from 记录用户从哪个项目/渠道过来（链接 ?from= 参数） */
     const from = parseFrom(req);
-    forkEffect(GroupEntryService.recordStat(space, from, 'pagePv') ?? Effect.void, appConfig);
-    if (isNewUv) forkEffect(GroupEntryService.recordStat(space, from, 'pageUv') ?? Effect.void, appConfig);
+    forkEffect(GroupEntryService.recordStat(space, from, 'pagePv') ?? Effect.void);
+    if (isNewUv) forkEffect(GroupEntryService.recordStat(space, from, 'pageUv') ?? Effect.void);
 
     /** 群码转 data URL 内嵌（落地页 no-store 避免缓存旧码；也不暴露原图路径） */
     const activeQr = active?.qr && isQrEffective(active.qr) ? active.qr : null;
@@ -460,27 +445,22 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
     const note = fieldValue('note');
 
     const buffer = await file.toBuffer();
-    const ensured = await runEffect(GroupEntryService.ensureSpace(space), appConfig, reply, null);
-    if (reply.sent || !ensured) return;
+    const ensured = await runEffect(GroupEntryService.ensureSpace(space));
+    if (!ensured) return;
 
     const created = await runEffect(
       GroupEntryService.uploadQr({ spaceId: ensured.id, groupName, note, buffer, mime: file.mimetype }),
-      appConfig,
-      reply,
-      null,
     );
-    if (reply.sent) return;
 
     /** 上传回执（fire-and-forget，失败不影响响应） */
-    forkEffect(GroupEntryService.notifyUpload(ensured.name, groupName), appConfig);
+    forkEffect(GroupEntryService.notifyUpload(ensured.name, groupName));
     reply.send({ success: true, qrcode: created });
   });
 
   /** 群码池列表 */
   fastify.get('/group/admin/qrcodes', async (req: FastifyRequest, reply: FastifyReply) => {
     if (!guard(req, reply)) return;
-    const spaces = await runEffect(GroupEntryService.listSpaces(), appConfig, reply, []);
-    if (reply.sent) return;
+    const spaces = await runEffect(GroupEntryService.listSpaces());
     const list = spaces.flatMap((space) =>
       space.qrcodes.map((qr) => ({ ...qr, spaceId: space.id, spaceName: space.name })),
     );
@@ -495,8 +475,7 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
       reply.code(400).send({ error: '非法 id' });
       return;
     }
-    const result = await runEffect(GroupEntryService.setQrStatus(id, 'ARCHIVED'), appConfig, reply, null);
-    if (reply.sent) return;
+    const result = await runEffect(GroupEntryService.setQrStatus(id, 'ARCHIVED'));
     reply.send(result);
   });
 
@@ -504,8 +483,7 @@ export function registerGroupEntryRoutes(fastify: FastifyInstance, appConfig: Ap
   fastify.get('/group/admin/stats', async (req: FastifyRequest, reply: FastifyReply) => {
     if (!guard(req, reply)) return;
     const days = Number((req.query as { days?: string }).days ?? 30);
-    const stats = await runEffect(GroupEntryService.getStats(days), appConfig, reply, null);
-    if (reply.sent) return;
+    const stats = await runEffect(GroupEntryService.getStats(days));
     reply.send(stats);
   });
 

@@ -192,7 +192,7 @@
         </div>
 
         <div class="flex-1 overflow-hidden">
-          <CodeMirrorEditor v-model="content" :config="config" />
+          <MilkdownEditor v-model="content" v-model:config="config" />
         </div>
       </div>
     </div>
@@ -278,7 +278,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 
 import { API } from '@/api';
 import CommonSettingBtns from '@/components/system/CommonSettingBtns.vue';
-import CodeMirrorEditor from '@/pages/noteCalc/CodeMirrorEditor.vue';
+import MilkdownEditor from '@/pages/noteCalc/MilkdownEditor.vue';
 import { routeMap, router, routerUtil } from '@/router';
 import { authInfo, authInfo_isLogin } from '@/storage';
 import { copyToClipboard } from '@/utils/clipboard';

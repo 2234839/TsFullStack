@@ -2,6 +2,7 @@ import { Context, Effect, Layer } from 'effect';
 import { randomBytes } from 'node:crypto';
 import { AppConfigService } from '../Context/AppConfig';
 import { KVStore } from '../Context/KVStore';
+import { parseJsonResponse } from '../util/fetchJson';
 import { fail, tryOrFail } from '../util/error';
 import { MSG } from '../util/constants';
 import { FetchWithProxy } from '../util/github-proxy';
@@ -134,7 +135,9 @@ const LinuxDoAuthLiveEffect = Effect.gen(function* () {
         body: body.toString(),
       });
 
-      const data = yield* tryOrFail('解析 LINUX DO token 响应', () => response.json() as Promise<LinuxDoTokenResponse>);
+      const data = yield* tryOrFail('LINUX DO token 响应', () =>
+        parseJsonResponse<LinuxDoTokenResponse>('LINUX DO token 响应', response),
+      );
 
       if (data.error) {
         return yield* Effect.fail(new Error(data.error_description || `获取 token 失败: ${data.error}`));
@@ -155,7 +158,7 @@ const LinuxDoAuthLiveEffect = Effect.gen(function* () {
         return yield* Effect.fail(new Error(`获取用户信息失败: ${response.status}`));
       }
 
-      return yield* tryOrFail('解析 LINUX DO 用户信息', () => response.json() as Promise<LinuxDoUser>);
+      return yield* tryOrFail('LINUX DO 用户信息', () => parseJsonResponse<LinuxDoUser>('LINUX DO 用户信息', response));
     });
 
   return {

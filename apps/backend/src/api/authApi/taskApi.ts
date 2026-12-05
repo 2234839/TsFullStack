@@ -26,6 +26,14 @@ import {
 /** 日志前缀 */
 const LOG_PREFIX = '[TaskApi]';
 
+/** 收尾动作失败不改变主流程的错误，但必须留日志（禁止静默 ignore） */
+function logThenIgnore<R>(program: Effect.Effect<unknown, unknown, R>, label: string): Effect.Effect<void, never, R> {
+  return program.pipe(
+    Effect.tapError((e) => Effect.logWarning(`${label}: ${extractErrorMessage(e)}`)),
+    Effect.ignore,
+  );
+}
+
 /** 图片生成参数常量 */
 const MAX_PROMPT_LENGTH = 2000;
 const MAX_IMAGE_COUNT = 4;
@@ -212,7 +220,12 @@ const generateAIImage = (request: { prompt: string; provider?: AiImageProvider; 
 
     /** 6. 预扣代币：在触达 AI 服务商前完成余额检查与扣减，无余额账号在此被拒绝；失败同步标记任务 */
     const consumed = yield* TokenService.consumeTokens(auth.user.id, tokenCost, task.id).pipe(
-      Effect.tapError((error) => TaskService.failTask(task.id, extractErrorMessage(error)).pipe(Effect.ignore)),
+      Effect.tapError((error) =>
+        TaskService.failTask(task.id, extractErrorMessage(error)).pipe(
+          Effect.tapError((e) => Effect.logWarning(`[TaskApi] 标记任务失败时出错: ${extractErrorMessage(e)}`)),
+          Effect.ignore,
+        ),
+      ),
     );
 
     /** 图片生成 → 创建资源 → 完成任务 的完整管道，失败时退回预扣代币并标记任务为 failed */
@@ -258,8 +271,14 @@ const generateAIImage = (request: { prompt: string; provider?: AiImageProvider; 
       /** 失败时退回预扣代币并标记任务为 FAILED，传播原始错误 */
       Effect.tapError((error) =>
         Effect.gen(function* () {
-          yield* TokenService.refundTokens(auth.user.id, task.id, consumed.applied).pipe(Effect.ignore);
-          yield* TaskService.failTask(task.id, extractErrorMessage(error)).pipe(Effect.ignore);
+          yield* logThenIgnore(
+            TokenService.refundTokens(auth.user.id, task.id, consumed.applied),
+            '[TaskApi] 退回代币失败',
+          );
+          yield* logThenIgnore(
+            TaskService.failTask(task.id, extractErrorMessage(error)),
+            '[TaskApi] 标记任务失败时出错',
+          );
         }),
       ),
     );

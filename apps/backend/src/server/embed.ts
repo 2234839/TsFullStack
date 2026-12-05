@@ -1,7 +1,8 @@
 import type { FastifyInstance } from 'fastify';
 import { readFile } from 'fs/promises';
 import { Effect } from 'effect';
-import { AppConfigService, type AppConfig } from '../Context/AppConfig';
+import type { AppConfigService, AppConfig } from '../Context/AppConfig';
+import { withAppServices } from '../Context/AppLive';
 import { DbClientEffect } from '../Context/DbService';
 import { FileAccessService } from '../Context/FileAccessService';
 import type { File as FileModel } from '../../.zenstack/models';
@@ -43,7 +44,7 @@ export function registerEmbedRoutes(fastify: FastifyInstance, appConfig: AppConf
       Effect.gen(function* () {
         const dbClient = yield* DbClientEffect;
         return yield* Effect.tryPromise(() => dbClient.file.findUnique({ where: { id: fileId } }));
-      }).pipe(Effect.provideService(AppConfigService, appConfig)),
+      }).pipe(withAppServices),
     ).catch((e) => {
       console.error(`${LOG_PREFIX} 查询文件失败: id=${fileId}`, e);
       return null;
@@ -55,11 +56,7 @@ export function registerEmbedRoutes(fastify: FastifyInstance, appConfig: AppConf
 
     /** 路径安全校验（防目录遍历）+ 流式输出 */
     const wrapItem = await Effect.runPromise(
-      Effect.provideService(
-        FileAccessService.createFileWrapItemEffect(fileRow, { publicOnly: true }),
-        AppConfigService,
-        appConfig,
-      ),
+      withAppServices(FileAccessService.createFileWrapItemEffect(fileRow, { publicOnly: true })),
     ).catch((e) => {
       console.error(`${LOG_PREFIX} 文件访问校验失败: id=${fileId}`, e);
       return null;

@@ -22,6 +22,9 @@ const LOGIN_FAIL_WINDOW_MS = 10 * 60 * 1000;
 /** 同 IP 登录失败封禁阈值（10 分钟窗口内） */
 const IP_FAIL_BAN_THRESHOLD = 50;
 
+/** 同 IP 注册次数上限（10 分钟窗口内）：抬高批量注册灌库的成本 */
+const IP_REGISTER_LIMIT = 5;
+
 /** 固定 dummy 哈希（明文为无意义占位串）：用户不存在时也做一次真实 bcrypt compare，抹平「用户是否存在」的时序差异 */
 const DUMMY_PASSWORD_HASH = '$2b$10$cKBhelZvPWbGgu9W0lLLpf.8r8rXRQ86p.1/g2FuK4XpU61UIL5ni.';
 
@@ -34,6 +37,15 @@ function ipFailTick(ip: string): Effect.Effect<boolean, never, KVStore> {
     const kv = yield* KVStore;
     const count = yield* kv.incr(`login:fail:ip:${ip}`, LOGIN_FAIL_WINDOW_MS);
     return count > IP_FAIL_BAN_THRESHOLD;
+  });
+}
+
+/** 同 IP 注册限速：超过上限拒绝 */
+function isRegisterLimited(ip: string): Effect.Effect<boolean, never, KVStore> {
+  return Effect.gen(function* () {
+    const kv = yield* KVStore;
+    const count = yield* kv.incr(`register:ip:${ip}`, LOGIN_FAIL_WINDOW_MS);
+    return count > IP_REGISTER_LIMIT;
   });
 }
 
@@ -77,6 +89,7 @@ export const authApi = {
   register(email: string, password: string) {
     return Effect.gen(function* () {
       yield* validateEmail(email);
+      const ip = yield* getReqIp();
       const dbClient = yield* DbClientEffect;
 
       if (!password || typeof password !== 'string' || password.length < MIN_PASSWORD_LENGTH) {
@@ -84,6 +97,12 @@ export const authApi = {
       }
       if (password.length > MAX_PASSWORD_LENGTH) {
         return yield* fail(MSG.PASSWORD_TOO_LONG);
+      }
+      /** 参数校验通过后才计入注册配额，避免垃圾请求消耗同 IP 的额度 */
+      if (yield* isRegisterLimited(ip)) {
+        const ctx = yield* ReqCtxService;
+        ctx.log(LOG_PREFIX, 'IP 注册超限，拒绝:', ip);
+        return yield* fail(MSG.RATE_LIMITED);
       }
 
       const user = yield* dbTryOrDefault(

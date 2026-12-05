@@ -229,6 +229,8 @@ export const accountApi = {
       yield* tryOrFail(`${LOG_PREFIX} 更新密码登录开关`, () =>
         db.user.update({ where: { id: user.id }, data: { passwordLoginDisabled: disabled } }),
       );
+      /** 登录开关即时生效：清掉该用户全部会话的鉴权缓存，不等 TTL */
+      invalidateAuthUserCache(user.id);
       const reqCtx = yield* ReqCtxService;
       reqCtx.log(`${LOG_PREFIX} 密码登录开关 disabled=${disabled} userId=${user.id}`);
       return { status: 'OK' as const };

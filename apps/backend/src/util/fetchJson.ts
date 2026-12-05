@@ -20,8 +20,16 @@ export async function fetchJsonOrThrow(label: string, url: string, init: Request
     throw MsgError.msg(`${label} HTTP 状态异常: ${response.status} ${response.statusText}`);
   }
 
+  return parseJsonResponse(label, response);
+}
+
+/**
+ * 解析已拿到的响应体 JSON（统一出口）：解析失败抛带标签的 MsgError。
+ * 供保留各自 HTTP / 网络错误类型的调用方复用，避免各处再写裸 response.json()
+ */
+export async function parseJsonResponse<T>(label: string, response: Response): Promise<T> {
   try {
-    return await response.json();
+    return (await response.json()) as T;
   } catch (error: unknown) {
     throw MsgError.msg(`${label} 响应 JSON 解析失败: ${extractErrorMessage(error)}`);
   }

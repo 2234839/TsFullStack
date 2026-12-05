@@ -1,4 +1,4 @@
-import { Effect, Layer } from 'effect';
+import { Effect, Layer, Scope } from 'effect';
 import { loadAppConfig } from '../config/loader';
 import { AIConfigContext, DefaultAIConfig } from './AIConfig';
 import { AIProxyService, AIProxyServiceLive } from './AIProxyService';
@@ -36,3 +36,15 @@ export const AppLive = Layer.mergeAll(
   /** 安全状态 KV 接口层（当前单实例内存实现，切多实例换 RedisKVStore） */
   LocalKVStoreLive,
 );
+
+/**
+ * 全进程共享的服务 Context：只构建一次（配置读取已缓存，KVStore 为模块级单例），
+ * 入口、路由与后台循环统一走 withAppServices，避免各处重复拼装 provideService
+ */
+const appServices = Effect.flatten(
+  Effect.cached(Effect.flatMap(Scope.make(), (scope) => Layer.buildWithScope(AppLive, scope)).pipe(Effect.orDie)),
+);
+
+/** 为程序注入应用主 Layer 的全部服务 */
+export const withAppServices = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.flatMap(appServices, (context) => Effect.provideContext(effect, context));

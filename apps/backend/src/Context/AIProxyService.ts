@@ -5,6 +5,8 @@ import { DbClientEffect } from './DbService';
 import { AppConfigService } from './AppConfig';
 import { dbTry, dbTryOrDefault } from '../util/dbEffect';
 import { fail, MsgError, requireOrFail, extractErrorMessage } from '../util/error';
+import { tryOrFail } from '../util/error';
+import { parseJsonResponse } from '../util/fetchJson';
 import { AIModel as AIModelConfig, OpenAIRequest, OpenAIResponse } from '../types/ai';
 import { MS_PER_MINUTE, MS_PER_HOUR, MS_PER_DAY, JSON_CONTENT_HEADERS, MSG } from '../util/constants';
 import { withFetchTimeout, FETCH_TIMEOUTS } from '../util/http';
@@ -204,9 +206,9 @@ class AIProxyServiceUtils {
       }
 
       /** 读取并解析完整响应体（非流式：上游生成完整 JSON 后一次性返回） */
-      return yield* Effect.promise(() => response.json() as Promise<OpenAIResponse>).pipe(
-        Effect.withSpan('[AIProxy]·读取响应(上游生成完整JSON)'),
-      );
+      return yield* tryOrFail('[AIProxy] 上游响应', () =>
+        parseJsonResponse<OpenAIResponse>('[AIProxy] 上游响应', response),
+      ).pipe(Effect.withSpan('[AIProxy]·读取响应(上游生成完整JSON)'));
     });
 
   /** 代理OpenAI请求（非流式）：按权重单选模型直调，不做换模型重试 */
@@ -252,9 +254,9 @@ class AIProxyServiceUtils {
       }
 
       /** 读取并解析完整响应体（非流式：上游生成完整 JSON 后一次性返回） */
-      const data = yield* Effect.promise(() => response.json() as Promise<OpenAIResponse>).pipe(
-        Effect.withSpan('[AIProxy]·读取响应(上游生成完整JSON)'),
-      );
+      const data = yield* tryOrFail('[AIProxy] 上游响应', () =>
+        parseJsonResponse<OpenAIResponse>('[AIProxy] 上游响应', response),
+      ).pipe(Effect.withSpan('[AIProxy]·读取响应(上游生成完整JSON)'));
       yield* AIProxyServiceUtils.recordApiCall({
         ...base,
         inputTokens: data.usage?.prompt_tokens,

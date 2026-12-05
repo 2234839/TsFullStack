@@ -15,7 +15,40 @@ import { useConfirm } from '@/composables/useConfirm';
 import Toast from '@/components/system/Toast.vue';
 import LoginOverlay from '@/components/common/LoginOverlay.vue';
 import SandboxEmbed from '@/components/common/SandboxEmbed.vue';
+import ProfilePanel from '@/pages/noteCalc/ProfilePanel.vue';
+import type { PassProfile } from '@/pages/noteCalc/tableCalculator';
 import { useToast } from '@/composables/useToast';
+
+/** NoteCalc 求值剖析面板的演示数据：一棵两层调用树 */
+const demoProfile: PassProfile = {
+  reason: '全文计算',
+  pass: 3,
+  evaluations: 12,
+  hits: 40,
+  literals: 5,
+  changed: 2,
+  compared: 10,
+  ms: 3.2,
+  origin: 100,
+  root: {
+    key: '',
+    start: 100,
+    duration: 3.2,
+    self: 0,
+    literal: false,
+    children: [
+      {
+        key: '表1!C3',
+        start: 100,
+        duration: 2.1,
+        self: 0.4,
+        literal: false,
+        children: [{ key: '表1!B2', start: 100.3, duration: 1.7, self: 1.7, literal: true, children: [] }],
+      },
+      { key: '表1!D4', start: 102.2, duration: 1.1, self: 1.1, literal: false, children: [] },
+    ],
+  },
+};
 
 // ---------- base 组件演示状态 ----------
 const confirmService = useConfirm();
@@ -195,6 +228,7 @@ const contextMenuItems = [
         <Message variant="success">操作成功完成</Message>
         <Message variant="warn">请注意潜在风险</Message>
         <Message variant="error">操作失败，请重试</Message>
+        <ProfilePanel :profile="demoProfile" :lines="{ total: 60, reused: 48 }" />
       </div>
     </section>
 

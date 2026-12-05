@@ -1,5 +1,6 @@
 export { evaluate } from './engine';
 export { tokenize } from './parser/tokenizer';
+export { MATH_FUNCTIONS, MATH_CONSTANTS } from './functions';
 export { Parser } from './parser/parser';
 export { evaluate as evalAST, formatEvalResult } from './parser/evaluator';
 export type { EvalResult, Scope } from './parser/evaluator';

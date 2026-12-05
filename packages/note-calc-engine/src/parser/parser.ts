@@ -66,7 +66,12 @@ export interface ConvertNode {
 }
 
 /** 最大 AST 嵌套深度 */
-const MAX_DEPTH = 30;
+const MAX_DEPTH = 64;
+
+/** 公式解析失败时给用户看的位置描述：从 1 数的字符序号 */
+function where(tok: Token): string {
+  return `第 ${tok.pos + 1} 个字符处`;
+}
 
 /** 递归下降解析器 */
 export class Parser {
@@ -86,7 +91,7 @@ export class Parser {
     const ast = parser.parseExpression();
     if (parser.current().type !== 'EOF') {
       const tok = parser.current();
-      throw new Error(`意外的 token '${tok.value}' 在位置 ${tok.pos}`);
+      throw new Error(`无法识别「${tok.value}」（${where(tok)}），两个值之间是不是漏了运算符？`);
     }
     return ast;
   }
@@ -108,7 +113,7 @@ export class Parser {
   private expect(type: TokenType, value?: string): Token {
     const token = this.current();
     if (token.type !== type || (value !== undefined && token.value !== value)) {
-      throw new Error(`期望 ${value ?? type}，得到 '${token.value}' 在位置 ${token.pos}`);
+      throw new Error(`「${token.value}」旁边缺少 ${value ?? type}（${where(token)}）`);
     }
     return this.advance();
   }
@@ -143,7 +148,7 @@ export class Parser {
         this.leaveRecursion();
         return { type: 'convert', value: left, targetUnit: unitToken.value };
       }
-      throw new Error(`'to' 后面应该是单位，得到 '${target.value}' 在位置 ${target.pos}`);
+      throw new Error(`'to' 后面应该是单位，得到 '${target.value}'（${where(target)}）`);
     }
 
     this.leaveRecursion();
@@ -231,7 +236,7 @@ export class Parser {
     return node;
   }
 
-  /** primary = NUMBER | IDENTIFIER | IDENTIFIER '(' args ')' | '(' expression ')' */
+  /** primary = NUMBER | IDENTIFIER | IDENTIFIER '(' args ')' | RANGE | '(' expression ')' */
   private parsePrimary(): ASTNode {
     this.enterRecursion();
     const token = this.peek();
@@ -272,6 +277,13 @@ export class Parser {
       return { type: 'variable', name };
     }
 
+    /** 区域引用（如 B2:B5）：作为一个变量，值是数值数组，只能作为函数参数 */
+    if (token.type === 'RANGE') {
+      this.advance();
+      this.leaveRecursion();
+      return { type: 'variable', name: token.value };
+    }
+
     /** 括号分组 */
     if (token.type === 'LPAREN') {
       this.advance(); /** 消费 '(' */
@@ -288,6 +300,6 @@ export class Parser {
       return { type: 'variable', name: token.value };
     }
 
-    throw new Error(`意外的 token '${token.value}' 在位置 ${token.pos}`);
+    throw new Error(`公式开头的「${token.value}」无法理解（${where(token)}），值或括号前是不是多了符号？`);
   }
 }

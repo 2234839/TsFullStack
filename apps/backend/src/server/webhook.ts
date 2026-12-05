@@ -3,8 +3,8 @@ import { Effect } from 'effect';
 import { PaymentService } from '../services/payment/PaymentService';
 import { PaymentProvider } from '../../.zenstack/models';
 import { ReqCtxService, type ReqCtx } from '../Context/ReqCtx';
-import { AppConfigService, type AppConfig } from '../Context/AppConfig';
-import { PaymentConfigService } from '../Context/PaymentConfig';
+import type { AppConfig } from '../Context/AppConfig';
+import { withAppServices } from '../Context/AppLive';
 import { extractErrorMessage } from '../util/error';
 import { WEBHOOK_MAX_LOG_PAYLOAD } from '../util/constants';
 
@@ -56,13 +56,7 @@ async function handleWebhookRequest(
       Effect.provideService(ReqCtxService, reqCtx),
     );
 
-    /** 显式补全 R 通道：DbClientEffect 依赖 AppConfigService，ReqCtxService 用于日志追踪，无需 as 强转 */
-    const result = await Effect.runPromise(
-      program.pipe(
-        Effect.provideService(AppConfigService, appConfig),
-        Effect.provideService(PaymentConfigService, appConfig.payment ?? {}),
-      ),
-    );
+    const result = await Effect.runPromise(withAppServices(program));
 
     const elapsed = Date.now() - startTime;
     reqCtx.log(`${LOG_PREFIX} ${provider} 处理完成 (${elapsed}ms):`, JSON.stringify(result));

@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { Effect } from 'effect';
-import { AppConfigService, type AppConfig } from '../Context/AppConfig';
+import type { AppConfig } from '../Context/AppConfig';
+import { withAppServices } from '../Context/AppLive';
 import { DbClientEffect, type DbClient } from '../Context/DbService';
-import { KVStore, localKVStore } from '../Context/KVStore';
+import type { KVStore } from '../Context/KVStore';
 import { comparePassword } from '../util/crypto';
 import { extractErrorMessage } from '../util/error';
 import { findClient, redirectUriAllowed } from '../OpenPlatform/clients';
@@ -21,14 +22,14 @@ import {
 const LOG_PREFIX = '[OpenPlatform]';
 
 /** 为无登录态的服务端到端点构建 db 客户端（无权限检查客户端，仅查询 OAuthClient/User 元数据） */
-async function withDb<T>(appConfig: AppConfig, f: (db: DbClient) => Promise<T>): Promise<T> {
-  const db = await Effect.runPromise(Effect.provideService(DbClientEffect, AppConfigService, appConfig));
+async function withDb<T>(f: (db: DbClient) => Promise<T>): Promise<T> {
+  const db = await Effect.runPromise(withAppServices(DbClientEffect));
   return f(db);
 }
 
-/** KVStore 程序运行辅助：provide 后 runPromise */
+/** KVStore 程序运行辅助：注入应用服务后 runPromise */
 async function runKV<T>(program: Effect.Effect<T, never, KVStore>): Promise<T> {
-  return Effect.runPromise(Effect.provideService(program, KVStore, localKVStore));
+  return Effect.runPromise(withAppServices(program));
 }
 
 /** OAuth 错误响应（RFC 6749 格式） */
@@ -70,7 +71,7 @@ export function registerOpenPlatformRoutes(fastify: FastifyInstance, appConfig: 
     }
 
     try {
-      const client = await withDb(appConfig, (db) => findClient(db, clientId));
+      const client = await withDb((db) => findClient(db, clientId));
       /** 不区分「应用不存在/secret 错/已禁用」，统一 invalid_client（防探测） */
       if (!client || client.disabled) {
         return oauthError(reply, 401, 'invalid_client', '客户端无效或已禁用');
@@ -148,7 +149,7 @@ export function registerOpenPlatformRoutes(fastify: FastifyInstance, appConfig: 
       return oauthError(reply, 400, 'invalid_request', '缺少 client_id/client_secret/token');
     }
     try {
-      const client = await withDb(appConfig, (db) => findClient(db, clientId));
+      const client = await withDb((db) => findClient(db, clientId));
       if (!client || client.disabled) {
         return oauthError(reply, 401, 'invalid_client', '客户端无效或已禁用');
       }
@@ -172,7 +173,7 @@ export function registerOpenPlatformRoutes(fastify: FastifyInstance, appConfig: 
       return oauthError(reply, 401, 'invalid_token', 'access_token 无效或已过期');
     }
     try {
-      const user = await withDb(appConfig, (db) => db.user.findFirst({ where: { id: session.userId } }));
+      const user = await withDb((db) => db.user.findFirst({ where: { id: session.userId } }));
       if (!user) {
         return oauthError(reply, 401, 'invalid_token', '用户不存在');
       }

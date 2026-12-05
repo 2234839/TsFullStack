@@ -1,3 +1,5 @@
+import type { TableResult } from './tableCalculator';
+
 /** 定义计算结果的类型 */
 export interface CalculationResult {
   type:
@@ -10,10 +12,15 @@ export interface CalculationResult {
     | 'assignment'
     | 'expression'
     | 'equation'
-    | 'unitConversion';
+    | 'unitConversion'
+    | 'table';
   content: string;
   result?: string;
   error?: string;
+  /** 结果为有限数值时的原值（未格式化），供展示层比较前后变化；赋值行与表达式行有 */
+  numeric?: number;
+  /** 表格整体求值结果，仅挂在表格末行的结果上（当 type === 'table' 时） */
+  table?: TableResult;
   /** 表示计算结果是否在误差范围内,为 false 表示超出了误差范围，也就是不正确 */
   isCorrect?: boolean;
   /** 是否是简单的赋值语句，例如 `a = 10` */

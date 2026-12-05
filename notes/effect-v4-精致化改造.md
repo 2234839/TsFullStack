@@ -10,7 +10,7 @@
 - 顺手消灭两处 `as Effect.Effect<..., never, never>` 强转：`server/webhook.ts:49`、`services/payment/OrderReconciliationService.ts:60`
 - `OrderReconciliationService` 的 `let queryRunner` setter 注入改 Tag + Layer
 
-实现见 [AppLive.ts](apps/backend/src/Context/AppLive.ts)、[index.ts](apps/backend/src/index.ts)、[webhook.ts](apps/backend/src/server/webhook.ts)、[OrderReconciliationService.ts](apps/backend/src/services/payment/OrderReconciliationService.ts)
+实现见 [AppLive.ts](apps/backend/src/Context/AppLive.ts)（`withAppServices`：服务 Context 只构建一次，wechat/groupEntry/openPlatform/webhook/embed 各入口统一走它，不再各自拼 provideService）、[index.ts](apps/backend/src/index.ts)、[webhook.ts](apps/backend/src/server/webhook.ts)、[OrderReconciliationService.ts](apps/backend/src/services/payment/OrderReconciliationService.ts)
 
 验收：
 
@@ -26,7 +26,7 @@
 - 事务回调内裸 `throw new Error` 改 typed fail：`services/GroupEntryService.ts:315`、`services/TokenPackageService.ts:129`
 - 路由收尾 `runEffect` 不再吞错降级 fallback：`server/wechat.ts`、`server/groupEntry.ts`
 
-实现见 [error.ts](apps/backend/src/util/error.ts)、[server/index.ts](apps/backend/src/server/index.ts)、[GroupEntryService.ts](apps/backend/src/services/GroupEntryService.ts)、[TokenPackageService.ts](apps/backend/src/services/TokenPackageService.ts)。op 字段已按决策移除，序列化契约改为 `kind: _tag`（MsgError/LogoutError/ToLoginError 三个 Tag），前端消费见 [api.ts](apps/website-frontend/src/api.ts)
+实现见 [error.ts](apps/backend/src/util/error.ts)、[server/index.ts](apps/backend/src/server/index.ts)、[GroupEntryService.ts](apps/backend/src/services/GroupEntryService.ts)、[TokenPackageService.ts](apps/backend/src/services/TokenPackageService.ts)。op 字段已按决策移除，序列化契约改为 `kind: _tag`（MsgError/LogoutError/ToLoginError 三个 Tag），前端消费见 [api.ts](apps/website-frontend/src/api.ts)。路由收尾 `runEffect` 已改为直接抛出（由 Fastify 回 500，微信侧 500 触发重试），不再吞错降级，见 [wechat.ts](apps/backend/src/server/wechat.ts)、[groupEntry.ts](apps/backend/src/server/groupEntry.ts)；OAuth / AI 服务的 JSON 解析统一走 `tryOrFail` 或 `tryPromise({ try, catch })`，失败进 E 通道而非 defect
 
 验收：
 
@@ -93,7 +93,7 @@ API 风格统一与零散收尾（低优先级）。
 - `services/payment/adapters/*` 的 `fetch().then(r => r.json())` 单 catch 拆分网络/HTTP/JSON 错误
 - `TokenPricingCalculator` 硬编码价格迁入配置 Tag
 
-实现见 [groupEntryApi.ts](apps/backend/src/api/authApi/groupEntryApi.ts)、[tokenPackageApi.ts](apps/backend/src/api/authApi/tokenPackageApi.ts)、[paymentApi.ts](apps/backend/src/api/authApi/paymentApi.ts)、[taskApi.ts](apps/backend/src/api/authApi/taskApi.ts)（andThen 全部转 gen，全仓 grep = 0）；[GroupEntryService.ts](apps/backend/src/services/GroupEntryService.ts) recordStat/notifyUpload 改返回 Effect，调用方 [groupEntry.ts](apps/backend/src/server/groupEntry.ts) forkEffect + runFork；[AIProxyService.ts](apps/backend/src/Context/AIProxyService.ts) Effect.ignore → Effect.catch 记日志；[fetchJson.ts](apps/backend/src/services/payment/adapters/fetchJson.ts) 网络/HTTP/JSON 三类错误拆分；[PricingConfig.ts](apps/backend/src/Context/PricingConfig.ts) + [TokenPricingCalculator.ts](apps/backend/src/services/TokenPricingCalculator.ts) 定价迁入配置 Tag（AppLive 已挂 PricingConfigLive）
+实现见 [groupEntryApi.ts](apps/backend/src/api/authApi/groupEntryApi.ts)、[tokenPackageApi.ts](apps/backend/src/api/authApi/tokenPackageApi.ts)、[paymentApi.ts](apps/backend/src/api/authApi/paymentApi.ts)、[taskApi.ts](apps/backend/src/api/authApi/taskApi.ts)（andThen 全部转 gen，全仓 grep = 0；收尾动作失败一律 logWarning，无静默 Effect.ignore）；[GroupEntryService.ts](apps/backend/src/services/GroupEntryService.ts) recordStat/notifyUpload 改返回 Effect，调用方 [groupEntry.ts](apps/backend/src/server/groupEntry.ts) forkEffect + runFork；[AIProxyService.ts](apps/backend/src/Context/AIProxyService.ts) Effect.ignore → Effect.catch 记日志；[fetchJson.ts](apps/backend/src/services/payment/adapters/fetchJson.ts) 网络/HTTP/JSON 三类错误拆分；[PricingConfig.ts](apps/backend/src/Context/PricingConfig.ts) + [TokenPricingCalculator.ts](apps/backend/src/services/TokenPricingCalculator.ts) 定价迁入配置 Tag（AppLive 已挂 PricingConfigLive）
 
 验收：
 
@@ -138,7 +138,7 @@ fetchJson 三类错误拆分工具上移共用 + infoQuality 接入。
 - `services/payment/adapters/fetchJson.ts` 上移到 `util/fetchJson.ts`，支付适配器改引新路径
 - `api/AiApi/infoQuality.ts` 的 `callOllamaAPI` 接入（当前 JSON 解析失败会裸抛 SyntaxError）
 
-实现见 [util/fetchJson.ts](apps/backend/src/util/fetchJson.ts)（原 `adapters/fetchJson.ts` 上移为 `fetchJsonOrThrow`，旧文件已删）、[afdian.adapter.ts](apps/backend/src/services/payment/adapters/afdian.adapter.ts)、[mbd.adapter.ts](apps/backend/src/services/payment/adapters/mbd.adapter.ts)、[infoQuality.ts](apps/backend/src/api/AiApi/infoQuality.ts)
+实现见 [util/fetchJson.ts](apps/backend/src/util/fetchJson.ts)（原 `adapters/fetchJson.ts` 上移为 `fetchJsonOrThrow`，旧文件已删）、[afdian.adapter.ts](apps/backend/src/services/payment/adapters/afdian.adapter.ts)、[mbd.adapter.ts](apps/backend/src/services/payment/adapters/mbd.adapter.ts)、[infoQuality.ts](apps/backend/src/api/AiApi/infoQuality.ts)；github / linuxdo / AIProxyService / aiImageGenerateService 的响应体解析统一走 `parseJsonResponse`（全仓无裸 response.json()）
 
 验收：
 

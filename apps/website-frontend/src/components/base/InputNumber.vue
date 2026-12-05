@@ -83,7 +83,10 @@ const formatOptions = computed(() => ({
       v-if="showButtons"
       class="flex w-6 flex-col rounded-r-lg border border-primary-default dark:border-primary-default"
     >
-      <NumberFieldIncrement :class="`${buttonClasses} rounded-tr-lg border-b border-primary-default dark:border-primary-default`" aria-label="Increase">
+      <NumberFieldIncrement
+        :class="`${buttonClasses} rounded-tr-lg border-b border-primary-default dark:border-primary-default`"
+        aria-label="Increase"
+      >
         <i class="pi pi-chevron-up text-xs"></i>
       </NumberFieldIncrement>
       <NumberFieldDecrement :class="`${buttonClasses} rounded-br-lg`" aria-label="Decrease">

@@ -3,11 +3,17 @@ import { MATH_FUNCTIONS, MATH_CONSTANTS } from '../functions';
 import { findUnit } from '../units/definitions';
 import { convertUnit, formatNumber, isUnitValue, type UnitValue } from '../units/converter';
 
-/** 求值作用域 */
-export type Scope = Record<string, number | UnitValue>;
+/** 求值作用域：数值、单位值，或区域引用展开后的数值数组 */
+export type Scope = Record<string, number | UnitValue | number[]>;
 
 /** 求值结果 */
-export type EvalResult = number | UnitValue;
+export type EvalResult = number | UnitValue | number[];
+
+/** 区域数组只能作为函数参数，参与四则运算/单位/百分比时报错 */
+function notRange(value: EvalResult, what: string): Exclude<EvalResult, number[]> {
+  if (Array.isArray(value)) throw new Error(`${what}不能用区域引用，区域只能作为函数参数（如 SUM(B2:B5)）`);
+  return value;
+}
 
 /** 递归求值 AST */
 export function evaluate(node: ASTNode, scope: Scope): EvalResult {
@@ -24,12 +30,12 @@ export function evaluate(node: ASTNode, scope: Scope): EvalResult {
       if (node.name in scope) {
         return scope[node.name]!;
       }
-      throw new Error(`未定义的变量: ${node.name}`);
+      throw new Error(`未定义的变量「${node.name}」`);
     }
 
     case 'binaryOp': {
-      const left = evaluate(node.left, scope);
-      const right = evaluate(node.right, scope);
+      const left = notRange(evaluate(node.left, scope), '四则运算');
+      const right = notRange(evaluate(node.right, scope), '四则运算');
 
       /** 单位参与的运算 */
       if (isUnitValue(left) || isUnitValue(right)) {
@@ -40,7 +46,7 @@ export function evaluate(node: ASTNode, scope: Scope): EvalResult {
     }
 
     case 'unaryOp': {
-      const operand = evaluate(node.operand, scope);
+      const operand = notRange(evaluate(node.operand, scope), '正负号');
       if (isUnitValue(operand)) {
         const val = node.operator === '-' ? -operand.value : operand.value;
         return { value: val, unit: operand.unit } as UnitValue;
@@ -49,24 +55,26 @@ export function evaluate(node: ASTNode, scope: Scope): EvalResult {
     }
 
     case 'functionCall': {
-      const func = MATH_FUNCTIONS[node.name];
+      /** 函数名不区分大小写，与 Excel 一致 */
+      const func = MATH_FUNCTIONS[node.name.toLowerCase()];
       if (!func) {
-        throw new Error(`未知函数: ${node.name}`);
+        throw new Error(`未知函数「${node.name}」，输入时会联想可用函数`);
       }
 
+      /** 区域引用（数值数组）原样传给聚合函数，由函数自己展开 */
       const args = node.args.map((arg) => {
         const result = evaluate(arg, scope);
-        if (isUnitValue(result)) {
+        if (!Array.isArray(result) && isUnitValue(result)) {
           throw new Error(`函数 ${node.name} 不支持带单位的参数`);
         }
-        return result as number;
+        return result as number | number[];
       });
 
       return func(...args);
     }
 
     case 'percent': {
-      const val = evaluate(node.value, scope);
+      const val = notRange(evaluate(node.value, scope), '百分比');
       if (isUnitValue(val)) {
         throw new Error('百分比不支持带单位的值');
       }
@@ -74,7 +82,7 @@ export function evaluate(node: ASTNode, scope: Scope): EvalResult {
     }
 
     case 'unit': {
-      const val = evaluate(node.value, scope);
+      const val = notRange(evaluate(node.value, scope), '带单位的值');
       if (isUnitValue(val)) {
         /** 已经有单位，做单位转换 */
         return convertUnit(val.value, val.unit, node.unit);
@@ -88,7 +96,7 @@ export function evaluate(node: ASTNode, scope: Scope): EvalResult {
     }
 
     case 'convert': {
-      const val = evaluate(node.value, scope);
+      const val = notRange(evaluate(node.value, scope), '单位转换');
       if (!isUnitValue(val)) {
         throw new Error(`没有单位，无法转换为 ${node.targetUnit}`);
       }
@@ -174,6 +182,8 @@ function evaluateUnitBinaryOp(op: '+' | '-' | '*' | '/' | '^', left: EvalResult,
 
 /** 格式化求值结果为字符串 */
 export function formatEvalResult(result: EvalResult, showPrecision: number): string {
+  /** 区域不能作为公式结果直接展示 */
+  if (Array.isArray(result)) throw new Error('公式结果不能是区域引用，请用 SUM/AVG 等函数聚合');
   if (isUnitValue(result)) {
     const formatted = formatNumber(result.value, showPrecision);
     return `${formatted} ${result.unit}`;

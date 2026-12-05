@@ -9,6 +9,11 @@
  * 迁移后 var() 引用与 bg-primary-500/20 这类 /alpha 修饰符均原生可用。
  */
 @theme {
+  /* 层级：挂在 body 上的浮层（提示 / 菜单）与需压过它们的确认层 */
+  --z-index-popup: 1000;
+  --z-index-overlay: 1100;
+  /* 表面背景（white / dark primary-800），供挂在 body 上、吃不到 scoped 样式的浮层使用 */
+  --color-surface: oklch(1 0 0);
   /* 主色调 - 中性灰黑白系 (Noir 风格) */
   --color-primary-50: oklch(0.985 0 0);
   --color-primary-100: oklch(0.967 0.001 286.375);
@@ -237,4 +242,9 @@
   }
 }
 @custom-variant dark (&:where(.dark, .dark *));
+
+/* 表面背景随暗色切换：挂在 body 上的浮层靠它取色 */
+:where(.dark, .dark *) {
+  --color-surface: var(--color-primary-800);
+}
 @config '../tailwind.config.ts';

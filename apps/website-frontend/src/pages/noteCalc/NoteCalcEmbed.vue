@@ -1,12 +1,12 @@
 <template>
   <div class="note-calc-embed">
-    <CodeMirrorEditor v-model="content" :config="embedConfig" hide-toolbar />
+    <MilkdownEditor v-model="content" :config="embedConfig" hide-toolbar />
   </div>
 </template>
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue';
-import CodeMirrorEditor from '@/pages/noteCalc/CodeMirrorEditor.vue';
+import MilkdownEditor from '@/pages/noteCalc/MilkdownEditor.vue';
 import type { CalculatorConfig } from './types';
 
 const content = ref('');
